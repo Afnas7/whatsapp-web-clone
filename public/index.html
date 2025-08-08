@@ -505,356 +505,217 @@
             </div>
         </div>
         
-        <div class="chat-area" id="chatArea">
-            <div class="empty-chat">
-                <i class="fab fa-whatsapp"></i>
-                <h2>WhatsApp Web</h2>
-                <p>Send and receive messages without keeping your phone online.<br>
-                Use WhatsApp on up to 4 linked devices and 1 phone at the same time.</p>
-            </div>
+       <div class="chat-area" id="chatArea">
+    <!-- Chat Header -->
+    <div class="chat-header">
+        <button class="mobile-back-btn" onclick="showSidebar()">&#8592;</button>
+        <div class="chat-avatar" id="chat-avatar">?</div>
+        <div class="chat-info">
+            <h3 id="chat-header-name">Select a chat</h3>
+            <div class="chat-status" id="chat-header-status"></div>
         </div>
     </div>
 
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
-    <script>
-        let currentChat = null;
-        let conversations = [];
-        let socket;
-        let isMobile = window.innerWidth <= 768;
+    <!-- Messages -->
+    <div class="messages-container" id="chat-messages">
+        <div class="empty-chat">
+            <i class="fab fa-whatsapp"></i>
+            <h2>WhatsApp Web</h2>
+            <p>Send and receive messages without keeping your phone online.<br>
+            Use WhatsApp on up to 4 linked devices and 1 phone at the same time.</p>
+        </div>
+    </div>
 
-        // Initialize Socket.IO
-        function initSocket() {
-            socket = io();
-            
-            socket.on('new_message', (message) => {
-                console.log('New message received:', message);
-                updateConversationsList();
-                if (currentChat && currentChat.wa_id === message.wa_id) {
-                    addMessageToChat(message);
-                }
-            });
-            
-            socket.on('status_update', (update) => {
-                console.log('Status update received:', update);
-                updateMessageStatus(update.id, update.status);
-            });
-        }
+    <!-- Message Input -->
+    <div class="message-input-container">
+        <div class="input-actions">
+            <button><i class="far fa-smile"></i></button>
+            <button><i class="fas fa-paperclip"></i></button>
+        </div>
+        <input type="text" id="messageInput" class="message-input" placeholder="Type a message">
+        <button class="send-button" onclick="sendMessage()"><i class="fas fa-paper-plane"></i></button>
+    </div>
+</div>
 
-        // Load conversations from API
-        async function loadConversations() {
-            try {
-                const response = await fetch('/api/conversations');
-                conversations = await response.json();
-                renderConversations(conversations);
-            } catch (error) {
-                console.error('Error loading conversations:', error);
-                document.getElementById('conversations').innerHTML = 
-                    '<div class="loading">Error loading conversations</div>';
+    </div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.js"></script>
+<script>
+    let currentChat = null;
+    let conversations = [];
+    let socket;
+    let isMobile = window.innerWidth <= 768;
+
+    // Initialize Socket.IO
+    function initSocket() {
+        socket = io();
+
+        socket.on('new_message', (message) => {
+            console.log('📩 New message received:', message);
+            updateConversationsList();
+            if (currentChat && currentChat.wa_id === message.wa_id) {
+                addMessageToChat(message);
             }
-        }
+        });
 
-        // Render conversations list
-        function renderConversations(conversationsList) {
-            const container = document.getElementById('conversations');
-            
-            if (conversationsList.length === 0) {
-                container.innerHTML = '<div class="loading">No conversations yet</div>';
-                return;
-            }
-            
-            container.innerHTML = conversationsList.map(conv => {
-                const initials = getInitials(conv.contact_name || conv.wa_id);
-                const lastMessageTime = formatTime(new Date(conv.last_timestamp));
-                
-                return `
-                    <div class="conversation-item" onclick="openChat('${conv.wa_id}', '${escapeHtml(conv.contact_name || conv.wa_id)}')" 
-                         data-wa-id="${conv.wa_id}">
-                        <div class="contact-avatar">${initials}</div>
-                        <div class="conversation-info">
-                            <div class="contact-name">${escapeHtml(conv.contact_name || conv.wa_id)}</div>
-                            <div class="last-message">${escapeHtml(conv.last_message || 'No messages')}</div>
-                        </div>
-                        <div class="conversation-meta">
-                            <div class="message-time">${lastMessageTime}</div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
+        socket.on('status_update', (update) => {
+            console.log('🔁 Status update received:', update);
+            updateMessageStatus(update.id, update.status);
+        });
+    }
+    async function loadSampleData() {
+    try {
+        const response = await fetch('/api/load-sample-data', {
+            method: 'POST'
+        });
 
-        // Open chat for specific contact
-        async function openChat(wa_id, contactName) {
-            currentChat = { wa_id, contactName };
-            
-            // Update active conversation
-            document.querySelectorAll('.conversation-item').forEach(item => {
-                item.classList.remove('active');
-            });
-            document.querySelector(`[data-wa-id="${wa_id}"]`)?.classList.add('active');
-            
-            // Load messages
-            await loadMessages(wa_id, contactName);
-            
-            // Show chat on mobile
-            if (isMobile) {
-                document.getElementById('sidebar').classList.add('hidden');
-                document.getElementById('chatArea').classList.remove('hidden');
-            }
-        }
-
-        // Load messages for a conversation
-        async function loadMessages(wa_id, contactName) {
-            try {
-                const response = await fetch(`/api/messages/${wa_id}`);
-                const messages = await response.json();
-                renderChat(wa_id, contactName, messages);
-            } catch (error) {
-                console.error('Error loading messages:', error);
-            }
-        }
-
-        // Render chat interface
-        function renderChat(wa_id, contactName, messages) {
-            const chatArea = document.getElementById('chatArea');
-            const initials = getInitials(contactName);
-            
-            chatArea.innerHTML = `
-                <div class="chat-header">
-                    <button class="mobile-back-btn" onclick="goBackToConversations()">
-                        <i class="fas fa-arrow-left"></i>
-                    </button>
-                    <div class="chat-avatar">${initials}</div>
-                    <div class="chat-info">
-                        <h3>${escapeHtml(contactName)}</h3>
-                        <div class="chat-status">+${wa_id}</div>
-                    </div>
-                    <div class="chat-actions">
-                        <button><i class="fas fa-search"></i></button>
-                        <button><i class="fas fa-ellipsis-v"></i></button>
-                    </div>
-                </div>
-                
-                <div class="messages-container" id="messagesContainer">
-                    ${renderMessages(messages)}
-                </div>
-                
-                <div class="message-input-container">
-                    <div class="input-actions">
-                        <button><i class="fas fa-paperclip"></i></button>
-                        <button><i class="far fa-smile"></i></button>
-                    </div>
-                    <input type="text" class="message-input" placeholder="Type a message" 
-                           id="messageInput" onkeypress="handleKeyPress(event)">
-                    <button class="send-button" onclick="sendMessage()" id="sendButton" disabled>
-                        <i class="fas fa-paper-plane"></i>
-                    </button>
-                </div>
-            `;
-            
-            // Auto-focus input and scroll to bottom
-            const messageInput = document.getElementById('messageInput');
-            const messagesContainer = document.getElementById('messagesContainer');
-            
-            messageInput.addEventListener('input', (e) => {
-                const sendButton = document.getElementById('sendButton');
-                sendButton.disabled = !e.target.value.trim();
-            });
-            
-            messagesContainer.scrollTop = messagesContainer.scrollHeight;
-            messageInput.focus();
-        }
-
-        // Render messages
-        function renderMessages(messages) {
-            return messages.map(message => {
-                const messageTime = formatTime(new Date(message.timestamp));
-                const isOutgoing = message.direction === 'outgoing';
-                const statusIcon = getStatusIcon(message.status);
-                
-                return `
-                    <div class="message ${isOutgoing ? 'outgoing' : 'incoming'}" data-id="${message.id}">
-                        <div class="message-bubble">
-                            <div class="message-text">${escapeHtml(message.text)}</div>
-                            <div class="message-meta">
-                                <span class="message-time">${messageTime}</span>
-                                ${isOutgoing ? `<span class="message-status ${statusIcon.class}">${statusIcon.icon}</span>` : ''}
-                            </div>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        }
-
-        // Send message
-        async function sendMessage() {
-            const messageInput = document.getElementById('messageInput');
-            const message = messageInput.value.trim();
-            
-            if (!message || !currentChat) return;
-            
-            try {
-                const response = await fetch('/api/send-message', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
-                    body: JSON.stringify({
-                        wa_id: currentChat.wa_id,
-                        text: message,
-                        contact_name: currentChat.contactName
-                    })
-                });
-                
-                if (response.ok) {
-                    messageInput.value = '';
-                    document.getElementById('sendButton').disabled = true;
-                    
-                    // Message will be added via WebSocket, but add immediately for better UX
-                    const result = await response.json();
-                    addMessageToChat(result.message);
-                    
-                    // Update conversations list
-                    updateConversationsList();
-                }
-            } catch (error) {
-                console.error('Error sending message:', error);
-            }
-        }
-
-        // Add message to current chat
-        function addMessageToChat(message) {
-            const messagesContainer = document.getElementById('messagesContainer');
-            if (!messagesContainer) return;
-            
-            const messageElement = document.createElement('div');
-            messageElement.innerHTML = renderMessages([message]);
-            messagesContainer.appendChild(messageElement.firstChild);
-            
-            // Scroll to bottom
-            messagesContainer.scrollTop = messagesContainer.scrollHeight;
-        }
-
-        // Update message status
-        function updateMessageStatus(messageId, status) {
-            const messageElement = document.querySelector(`[data-id="${messageId}"] .message-status`);
-            if (messageElement) {
-                const statusIcon = getStatusIcon(status);
-                messageElement.className = `message-status ${statusIcon.class}`;
-                messageElement.innerHTML = statusIcon.icon;
-            }
-        }
-
-        // Handle enter key press in message input
-        function handleKeyPress(event) {
-            if (event.key === 'Enter' && !event.shiftKey) {
-                event.preventDefault();
-                sendMessage();
-            }
-        }
-
-        // Go back to conversations (mobile)
-        function goBackToConversations() {
-            document.getElementById('sidebar').classList.remove('hidden');
-            document.getElementById('chatArea').classList.add('hidden');
-            currentChat = null;
-        }
-
-        // Update conversations list
-        async function updateConversationsList() {
+        if (response.ok) {
             await loadConversations();
+            alert('✅ Sample data loaded successfully!');
+        } else {
+            alert('❌ Failed to load sample data.');
         }
+    } catch (error) {
+        console.error('Error loading sample data:', error);
+        alert('❌ Error loading sample data.');
+    }
+}
 
-        // Load sample data
-        async function loadSampleData() {
-            try {
-                const response = await fetch('/api/load-sample-data', {
-                    method: 'POST'
-                });
-                
-                if (response.ok) {
-                    await loadConversations();
-                    alert('Sample data loaded successfully!');
-                } else {
-                    alert('Failed to load sample data');
-                }
-            } catch (error) {
-                console.error('Error loading sample data:', error);
-                alert('Error loading sample data');
-            }
+    // Load conversations from API
+    async function loadConversations() {
+        try {
+            const response = await fetch('/api/conversations');
+            const data = await response.json();
+            console.log('✅ Fetched conversations:', data);
+            conversations = Array.isArray(data) ? data : [];
+            renderConversations(conversations);
+        } catch (error) {
+            console.error('❌ Error loading conversations:', error);
+            document.getElementById('conversations').innerHTML =
+                '<div class="loading">Error loading conversations</div>';
         }
+    }
 
-        // Search conversations
-        function setupSearch() {
-            const searchInput = document.getElementById('searchInput');
-            searchInput.addEventListener('input', (e) => {
-                const query = e.target.value.toLowerCase();
-                const filteredConversations = conversations.filter(conv => 
-                    (conv.contact_name || conv.wa_id).toLowerCase().includes(query) ||
-                    (conv.last_message || '').toLowerCase().includes(query)
-                );
-                renderConversations(filteredConversations);
-            });
-        }
+    // Render conversations
+function renderConversations(conversationsList) {
+    const container = document.getElementById('conversations');
 
-        // Utility functions
-        function getInitials(name) {
-            if (!name) return '?';
-            return name.split(' ').map(n => n[0]).join('').toUpperCase().substr(0, 2);
-        }
+    if (!container) {
+        console.error("❌ Cannot find #conversations element in DOM.");
+        return;
+    }
 
-        function formatTime(date) {
-            const now = new Date();
-            const diff = now.getTime() - date.getTime();
-            const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-            
-            if (days === 0) {
-                return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            } else if (days === 1) {
-                return 'Yesterday';
-            } else if (days < 7) {
-                return date.toLocaleDateString([], { weekday: 'long' });
-            } else {
-                return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
-            }
-        }
+    console.log("🎨 Rendering conversations:", conversationsList);
 
-        function getStatusIcon(status) {
-            switch (status) {
-                case 'sent':
-                    return { icon: '<i class="fas fa-check"></i>', class: 'status-sent' };
-                case 'delivered':
-                    return { icon: '<i class="fas fa-check-double"></i>', class: 'status-delivered' };
-                case 'read':
-                    return { icon: '<i class="fas fa-check-double"></i>', class: 'status-read' };
-                default:
-                    return { icon: '', class: '' };
-            }
-        }
+    if (!Array.isArray(conversationsList) || conversationsList.length === 0) {
+        container.innerHTML = '<div class="loading">No conversations yet</div>';
+        return;
+    }
 
-        function escapeHtml(text) {
-            const div = document.createElement('div');
-            div.textContent = text;
-            return div.innerHTML;
-        }
+    container.innerHTML = conversationsList.map(conv => {
+        const initials = getInitials(conv.contact_name || conv.wa_id);
+        const lastMessageTime = formatTime(new Date(conv.last_timestamp));
 
-        // Handle window resize
-        window.addEventListener('resize', () => {
-            const wasMobile = isMobile;
-            isMobile = window.innerWidth <= 768;
-            
-            if (wasMobile && !isMobile) {
-                // Switched from mobile to desktop
-                document.getElementById('sidebar').classList.remove('hidden');
-                document.getElementById('chatArea').classList.remove('hidden');
-            }
+        return `
+            <div class="conversation-item" onclick="openChat('${conv.wa_id}', '${escapeHtml(conv.contact_name || conv.wa_id)}')" 
+                 data-wa-id="${conv.wa_id}">
+                <div class="contact-avatar">${initials}</div>
+                <div class="conversation-info">
+                    <div class="contact-name">${escapeHtml(conv.contact_name || conv.wa_id)}</div>
+                    <div class="last-message">${escapeHtml(conv.last_message || 'No messages')}</div>
+                </div>
+                <div class="conversation-meta">
+                    <div class="message-time">${lastMessageTime}</div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+    // Utility
+    function getInitials(name) {
+        if (!name) return '?';
+        return name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = text;
+        return div.innerHTML;
+    }
+
+    function formatTime(date) {
+        const now = new Date();
+        const diff = now - date;
+        const oneDay = 86400000;
+
+        if (diff < oneDay) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        if (diff < 2 * oneDay) return 'Yesterday';
+        return date.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+    }
+    function setupSearch() {
+    const searchInput = document.getElementById('searchInput');
+    if (!searchInput) return;
+
+    searchInput.addEventListener('input', (e) => {
+        const query = e.target.value.toLowerCase();
+        const filteredConversations = conversations.filter(conv =>
+            (conv.contact_name || conv.wa_id).toLowerCase().includes(query) ||
+            (conv.last_message || '').toLowerCase().includes(query)
+        );
+        renderConversations(filteredConversations);
+    });
+}
+
+    // Call on DOM ready
+    document.addEventListener('DOMContentLoaded', () => {
+    initSocket();
+    loadConversations();  // already exists ✅
+    setupSearch();
+});
+
+    // Optional: Reload button (if needed later)
+    async function updateConversationsList() {
+        await loadConversations();
+    }
+function openChat(wa_id, contactName) {
+    console.log(`💬 Opening chat with ${contactName} (${wa_id})`);
+    currentChat = { wa_id, contactName };
+
+    // Load messages for this contact from API
+    fetch(`/api/messages/${wa_id}`)
+        .then(res => res.json())
+        .then(messages => {
+            console.log("📜 Loaded messages:", messages);
+            renderChat(messages, contactName);
+        })
+        .catch(err => {
+            console.error("❌ Error loading chat messages:", err);
         });
+}
+function renderChat(messages, contactName) {
+    const chatContainer = document.getElementById('chat-messages');
+    if (!chatContainer) {
+        console.error("❌ Chat container not found");
+        return;
+    }
 
-        // Initialize app
-        document.addEventListener('DOMContentLoaded', () => {
-            initSocket();
-            loadConversations();
-            setupSearch();
-        });
-    </script>
+    chatContainer.innerHTML = messages.map(msg => `
+        <div class="message ${msg.direction}">
+            <div class="message-bubble">
+                <div class="message-text">${escapeHtml(msg.text)}</div>
+                <div class="message-meta">
+                    ${formatTime(new Date(msg.timestamp))}
+                    ${msg.status ? `<span class="message-status status-${msg.status}">${msg.status}</span>` : ''}
+                </div>
+            </div>
+        </div>
+    `).join('');
+
+    document.getElementById('chat-header-name').textContent = contactName;
+}
+
+
+</script>
+
 </body>
 </html>
